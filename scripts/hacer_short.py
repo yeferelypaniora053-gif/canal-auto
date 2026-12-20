@@ -134,7 +134,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             estilo = "\\pos(540,806)"
         pop = "\\fscx85\\fscy85\\t(0,80,\\fscx104\\fscy104)\\t(80,150,\\fscx100\\fscy100)"
         ev.append(f"Dialogue: 0,{t(a)},{t(max(fin, a + 0.12))},Palabra,,0,0,0,,{{{estilo}{pop}}}{txt}")
-    ev.append(f"Dialogue: 0,{t(0)},{t(dur)},Marca,,0,0,0,,{{\\pos(540,1651)}}{marca}")
+    if marca:
+        ev.append(f"Dialogue: 0,{t(0)},{t(dur)},Marca,,0,0,0,,{{\\pos(540,1651)}}{marca}")
     Path(ruta).write_text(cab + "\n".join(ev) + "\n", encoding="utf-8")
 
 
@@ -165,6 +166,14 @@ def fondo(ids, dur, d, semilla):
 
 def render(bg, wav, musica, sub, salida, dur):
     fa = f"{dur:.2f}"
+    if not musica:  # audio propio que ya trae su música: solo fundido final y volumen
+        filtro = (f"[1:a]afade=t=out:st={dur-1.5:.2f}:d=1.5,loudnorm=I=-14:TP=-1.5:LRA=11[a];"
+                  f"[0:v]subtitles={sub}:fontsdir={FUENTES}[v]")
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(bg), "-i", str(wav), "-filter_complex", filtro,
+             "-map", "[v]", "-map", "[a]", "-t", fa, "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+             "-movflags", "+faststart", str(salida)])
+        return
     filtro = (
         f"[2:a]volume=0.5,afade=t=in:d=0.6,afade=t=out:st={dur-1.8:.2f}:d=1.8[mus];"
         "[1:a]asplit=2[vz][sc];"
@@ -183,10 +192,12 @@ def render(bg, wav, musica, sub, salida, dur):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("texto"); ap.add_argument("salida")
-    ap.add_argument("--musica", required=True)
+    ap.add_argument("--musica", help="música de fondo (no hace falta con --audio)")
+    ap.add_argument("--audio", help="audio propio (voz, o voz + música) en lugar de la voz sintética")
+    ap.add_argument("--hasta", type=float, help="cortar el video en este segundo")
     ap.add_argument("--broll", default=",".join(BROLL_DEF))
     ap.add_argument("--color", choices=list(COLORES), default="celeste")
-    ap.add_argument("--marca", default="CAMINO AL 1%")
+    ap.add_argument("--marca", default="", help="texto de marca abajo (vacío = sin marca)")
     ap.add_argument("--semilla", type=int, default=0, help="0 = orden de --broll; otro = mezcla")
     a = ap.parse_args()
 
@@ -196,8 +207,16 @@ def main():
     texto = " ".join(guion)
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "voz.wav"; sub = Path(d) / "subs.ass"
-        voz(texto, wav, d)
-        dur = duracion(wav) + 0.8
+        if a.audio:
+            run(["ffmpeg", "-y", "-v", "error", "-i", a.audio, "-vn", "-ar", "48000", "-ac", "2", str(wav)])
+            dur = duracion(wav)
+        else:
+            if not a.musica:
+                ap.error("--musica es obligatoria si no usas --audio")
+            voz(texto, wav, d)
+            dur = duracion(wav) + 0.8
+        if a.hasta:
+            dur = min(dur, a.hasta)
         tiempos = alinear(guion, palabras(wav))
         ass(guion, claves, tiempos, dur, a.color, a.marca, sub)
         bg, usados = fondo(a.broll.split(","), dur, d, a.semilla)

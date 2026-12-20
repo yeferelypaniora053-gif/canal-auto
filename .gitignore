@@ -6,3 +6,4 @@ audio/
 scripts/voces/*.onnx
 broll/
 musica/*.mp3
+audio/*.mp4
