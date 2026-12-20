@@ -19,7 +19,7 @@ FUENTES = AQUI / "fuentes"
 PIPER = os.environ.get("PIPER_BIN", "piper")
 WHISPER_PY = os.environ.get("WHISPER_PY", sys.executable)
 AMARILLO = "&H0000D7FF&"  # BGR -> #FFD700
-CLAVE = {"disciplina", "motivación", "hoy", "compromiso", "respeto", "diez",
+CLAVE = {"tres", "dirección", "decidir", "primero", "importa", "caos", "disciplina", "motivación", "hoy", "compromiso", "respeto", "diez",
          "minutos", "nunca", "llegar", "empezar", "ganas"}
 
 
@@ -103,6 +103,40 @@ def render(wav, sub, salida, dur):
          "-shortest", "-movflags", "+faststart", str(salida)])
 
 
+def _norm(w):
+    import unicodedata
+    w = unicodedata.normalize("NFD", w.lower())
+    return "".join(c for c in w if c.isalnum())
+
+
+def alinear(texto, ws):
+    """Usa las palabras exactas del guion con los tiempos de Whisper."""
+    import difflib
+    guion = texto.split()
+    a = [_norm(w) for w in guion]
+    b = [_norm(w[0]) for w in ws]
+    tiempos = [None] * len(guion)
+    for blk in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        for k in range(blk.size):
+            tiempos[blk.a + k] = (ws[blk.b + k][1], ws[blk.b + k][2])
+    # interpola las palabras sin coincidencia entre sus vecinas conocidas
+    i = 0
+    while i < len(guion):
+        if tiempos[i] is None:
+            j = i
+            while j < len(guion) and tiempos[j] is None:
+                j += 1
+            ini = tiempos[i - 1][1] if i > 0 else 0.0
+            fin = tiempos[j][0] if j < len(guion) else (ws[-1][2] if ws else ini + 0.4 * (j - i))
+            paso = max(fin - ini, 0.15 * (j - i)) / (j - i)
+            for k in range(i, j):
+                tiempos[k] = (ini + paso * (k - i), ini + paso * (k - i + 1))
+            i = j
+        else:
+            i += 1
+    return [[w, s, e] for w, (s, e) in zip(guion, tiempos)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("texto"); ap.add_argument("salida"); ap.add_argument("--titulo", default="")
@@ -112,7 +146,7 @@ def main():
         wav = Path(d) / "voz.wav"; sub = Path(d) / "subs.ass"
         voz(texto, wav)
         dur = duracion(wav) + 0.6
-        ws = palabras(wav)
+        ws = alinear(texto, palabras(wav))
         ass(ws, a.titulo, dur, sub)
         Path(a.salida).parent.mkdir(parents=True, exist_ok=True)
         render(wav, sub, a.salida, dur)
