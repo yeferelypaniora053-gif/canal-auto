@@ -194,6 +194,7 @@ def main():
     ap.add_argument("texto"); ap.add_argument("salida")
     ap.add_argument("--musica", help="música de fondo (no hace falta con --audio)")
     ap.add_argument("--audio", help="audio propio (voz, o voz + música) en lugar de la voz sintética")
+    ap.add_argument("--pulir", action="store_true", help="con --audio: EQ, compresión y eco ligero (sin cambiar el tono)")
     ap.add_argument("--hasta", type=float, help="cortar el video en este segundo")
     ap.add_argument("--broll", default=",".join(BROLL_DEF))
     ap.add_argument("--color", choices=list(COLORES), default="celeste")
@@ -208,8 +209,9 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "voz.wav"; sub = Path(d) / "subs.ass"
         if a.audio:
-            run(["ffmpeg", "-y", "-v", "error", "-i", a.audio, "-vn", "-ar", "48000", "-ac", "2", str(wav)])
-            dur = duracion(wav)
+            fx = ["-af", VOZ_FX.split(",", 1)[1]] if a.pulir else []
+            run(["ffmpeg", "-y", "-v", "error", "-i", a.audio, "-vn", *fx, "-ar", "48000", "-ac", "2", str(wav)])
+            dur = duracion(wav) + (0.8 if a.musica else 0)
         else:
             if not a.musica:
                 ap.error("--musica es obligatoria si no usas --audio")
