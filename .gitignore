@@ -4,3 +4,5 @@ audio/
 *.mp3
 *.wav
 scripts/voces/*.onnx
+broll/
+musica/*.mp3

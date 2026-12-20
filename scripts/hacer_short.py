@@ -1,36 +1,59 @@
 #!/usr/bin/env python3
-"""Genera un YouTube Short vertical (1080x1920) desde un archivo de texto.
+"""Genera un Short vertical estilo lujo (1080x1920): b-roll + voz + música + subtítulos al centro.
 
 Uso:
-  python hacer_short.py <texto.txt> <salida.mp4> [--titulo "LÍNEA 1|LÍNEA 2 *CLAVE*"]  (| = salto, *x* = amarillo)
+  python hacer_short.py guiones/NNN.txt videos/NNN.mp4 --musica musica/404.mp3 \
+      [--broll 74,35576,...] [--color celeste|rosa] [--semilla 1]
 
-Pasos: voz (Piper, offline) -> tiempos por palabra (faster-whisper)
--> subtítulos palabra por palabra al centro (ASS) -> render con ffmpeg.
-Variables de entorno opcionales:
-  PIPER_BIN      ruta al ejecutable piper
-  WHISPER_PY     python con faster-whisper instalado
+En el .txt, marca las palabras clave entre asteriscos: "La *motivación* es una mentira".
+Salen más grandes y en color. Los asteriscos no se leen en voz alta.
+
+Variables de entorno:
+  PIPER_BIN   ejecutable piper            WHISPER_PY  python con faster-whisper
 """
-import argparse, json, os, subprocess, sys, tempfile, textwrap
+import argparse, json, math, os, random, re, subprocess, sys, tempfile, textwrap, unicodedata
 from pathlib import Path
 
-AQUI = Path(__file__).resolve().parent
+RAIZ = Path(__file__).resolve().parent.parent
+AQUI = RAIZ / "scripts"
 VOZ = AQUI / "voces" / "es_MX-ald-medium.onnx"
 FUENTES = AQUI / "fuentes"
+BROLL = RAIZ / "broll"
 PIPER = os.environ.get("PIPER_BIN", "piper")
 WHISPER_PY = os.environ.get("WHISPER_PY", sys.executable)
-AMARILLO = "&H0000D7FF&"  # BGR -> #FFD700
-CLAVE = {"tres", "dirección", "decidir", "primero", "importa", "caos", "disciplina", "motivación", "hoy", "compromiso", "respeto", "diez",
-         "minutos", "nunca", "llegar", "empezar", "ganas"}
+COLORES = {"celeste": "&H00F0D84F&", "rosa": "&H00A86CF0&"}  # ASS usa BGR
+NUMEROS = {"uno": "1", "dos": "2", "tres": "3", "cuatro": "4", "cinco": "5", "seis": "6",
+           "siete": "7", "ocho": "8", "nueve": "9", "diez": "10", "veinte": "20", "cien": "100"}
+SEG = 2.6  # segundos por toma
+
+# Orden por defecto: alterna autos, ciudad, yates/hoteles para que no se repita el tipo de toma
+BROLL_DEF = ["74", "20111", "4446", "35576", "30971", "27658", "63", "39451", "33920", "35577",
+             "20118", "4641", "35223", "28676", "4317", "3673", "30992", "44500", "35544", "20211",
+             "6737", "50", "28605", "4076", "35230", "30991", "34613", "64", "28702", "18303",
+             "35540", "8941"]
+
+# Voz: un tono más grave, cuerpo en graves, presencia, compresión y un eco corto de sala
+VOZ_FX = ("rubberband=pitch=0.9:formant=preserved,highpass=f=70,"
+          "equalizer=f=110:t=q:w=1:g=4,equalizer=f=3200:t=q:w=1.5:g=2.5,"
+          "acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=3,"
+          "aecho=0.8:0.55:45|90:0.12|0.06")
 
 
 def run(cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
 
 
-def voz(texto, wav):
-    run([PIPER, "--model", str(VOZ), "--output_file", str(wav),
-         "--length_scale", "1.05", "--sentence_silence", "0.25"],
-        input=texto.encode())
+def duracion(f):
+    return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                          "-of", "csv=p=0", str(f)]).strip())
+
+
+def voz(texto, wav, d):
+    crudo = Path(d) / "crudo.wav"
+    run([PIPER, "--model", str(VOZ), "--output_file", str(crudo),
+         "--length_scale", "1.12", "--sentence_silence", "0.4"],
+        input=texto.encode(), stderr=subprocess.DEVNULL)
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(crudo), "-af", VOZ_FX, "-ar", "48000", str(wav)])
 
 
 def palabras(wav):
@@ -44,82 +67,25 @@ def palabras(wav):
         segs, _ = m.transcribe(audio, language="es", word_timestamps=True)
         print(json.dumps([[w.word.strip(), w.start, w.end] for s in segs for w in s.words]))
     """)
-    out = subprocess.run([WHISPER_PY, "-c", code], check=True, capture_output=True, text=True).stdout
+    env = dict(os.environ, HF_HUB_DISABLE_XET="1")
+    out = subprocess.run([WHISPER_PY, "-c", code], check=True, capture_output=True, text=True, env=env).stdout
     return json.loads(out.strip().splitlines()[-1])
 
 
-def t(s):
-    h, s = divmod(s, 3600); m, s = divmod(s, 60)
-    return f"{int(h)}:{int(m):02d}:{s:05.2f}"
-
-
-def ass(ws, titulo, dur, ruta):
-    cab = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Palabra,Anton,150,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,2,0,1,8,4,5,60,60,0,1
-Style: Titulo,Anton,110,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,1,0,1,6,3,8,80,80,260,1
-Style: Marca,Anton,48,&H90FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,4,0,1,0,0,2,60,60,170,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    ev = []
-    if titulo:
-        titulo = titulo.replace("|", "\\N").replace("*", "{\\c" + AMARILLO + "}", 1).replace("*", "{\\c&H00FFFFFF&}", 1)
-        ev.append(f"Dialogue: 1,{t(0)},{t(3.2)},Titulo,,0,0,0,,{{\\fad(150,300)}}{titulo}")
-    for i, (w, a, b) in enumerate(ws):
-        fin = ws[i + 1][1] if i + 1 < len(ws) else b + 0.4
-        limpio = w.strip(".,;:¡!¿?\"“”").lower()
-        txt = w.strip().strip(".,;:\"“”").upper()
-        if limpio in CLAVE:
-            txt = f"{{\\c{AMARILLO}}}{txt}"
-        pop = "{\\fscx80\\fscy80\\t(0,90,\\fscx105\\fscy105)\\t(90,160,\\fscx100\\fscy100)}"
-        ev.append(f"Dialogue: 0,{t(a)},{t(max(fin, a + 0.15))},Palabra,,0,0,0,,{pop}{txt}")
-    ev.append(f"Dialogue: 0,{t(0)},{t(dur)},Marca,,0,0,0,,LECCIONES DE VIDA")
-    Path(ruta).write_text(cab + "\n".join(ev) + "\n", encoding="utf-8")
-
-
-def duracion(f):
-    return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                          "-of", "csv=p=0", str(f)]).strip())
-
-
-def render(wav, sub, salida, dur):
-    fondo = (
-        f"color=c=0x0b0b10:s=1080x1920:d={dur:.2f}:r=30,format=yuv420p,"
-        "geq=lum='lum(X,Y)+18*exp(-((X-540)*(X-540)+(Y-860)*(Y-860))/180000)'"
-        ":cb='cb(X,Y)+6*exp(-((X-540)*(X-540)+(Y-860)*(Y-860))/220000)':cr='cr(X,Y)+4',"
-        "noise=alls=7:allf=t,vignette=PI/4"
-    )
-    vf = f"subtitles={sub}:fontsdir={FUENTES}"
-    run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", fondo, "-i", str(wav),
-         "-vf", vf, "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
-         "-c:a", "aac", "-b:a", "192k", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
-         "-shortest", "-movflags", "+faststart", str(salida)])
-
-
 def _norm(w):
-    import unicodedata
     w = unicodedata.normalize("NFD", w.lower())
     return "".join(c for c in w if c.isalnum())
 
 
-def alinear(texto, ws):
-    """Usa las palabras exactas del guion con los tiempos de Whisper."""
+def alinear(guion, ws):
+    """Palabras exactas del guion con los tiempos de Whisper (interpola las que no coinciden)."""
     import difflib
-    guion = texto.split()
     a = [_norm(w) for w in guion]
     b = [_norm(w[0]) for w in ws]
     tiempos = [None] * len(guion)
     for blk in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
         for k in range(blk.size):
             tiempos[blk.a + k] = (ws[blk.b + k][1], ws[blk.b + k][2])
-    # interpola las palabras sin coincidencia entre sus vecinas conocidas
     i = 0
     while i < len(guion):
         if tiempos[i] is None:
@@ -134,25 +100,110 @@ def alinear(texto, ws):
             i = j
         else:
             i += 1
-    return [[w, s, e] for w, (s, e) in zip(guion, tiempos)]
+    return tiempos
+
+
+def t(s):
+    h, s = divmod(max(s, 0), 3600); m, s = divmod(s, 60)
+    return f"{int(h)}:{int(m):02d}:{s:05.2f}"
+
+
+def ass(guion, claves, tiempos, dur, color, marca, ruta):
+    cab = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Palabra,Poppins ExtraBold,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,2,5,50,50,0,1
+Style: Marca,Poppins ExtraBold,40,&H30FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,3,0,1,0,0,5,50,50,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    ev = []
+    for i, w in enumerate(guion):
+        a = tiempos[i][0]
+        fin = tiempos[i + 1][0] if i + 1 < len(guion) else dur
+        limpio = w.strip(".,;:¡!¿?\"“”")
+        txt = NUMEROS.get(_norm(limpio), limpio).upper()
+        if claves[i]:
+            estilo = f"\\pos(540,768)\\fs110\\c{COLORES[color]}"
+        else:
+            estilo = "\\pos(540,806)"
+        pop = "\\fscx85\\fscy85\\t(0,80,\\fscx104\\fscy104)\\t(80,150,\\fscx100\\fscy100)"
+        ev.append(f"Dialogue: 0,{t(a)},{t(max(fin, a + 0.12))},Palabra,,0,0,0,,{{{estilo}{pop}}}{txt}")
+    ev.append(f"Dialogue: 0,{t(0)},{t(dur)},Marca,,0,0,0,,{{\\pos(540,1651)}}{marca}")
+    Path(ruta).write_text(cab + "\n".join(ev) + "\n", encoding="utf-8")
+
+
+def fondo(ids, dur, d, semilla):
+    n = math.ceil(dur / SEG)
+    rnd = random.Random(semilla)
+    orden = ids[:] if semilla == 0 else rnd.sample(ids, len(ids))
+    lista = Path(d) / "lista.txt"
+    lineas = []
+    for k in range(n):
+        cid = orden[k % len(orden)]
+        src = BROLL / f"{cid}.mp4"
+        largo = duracion(src)
+        ini = rnd.uniform(0.5, max(0.5, largo - SEG - 0.5)) if largo > SEG + 1.5 else 0
+        seg = Path(d) / f"s{k:03d}.mp4"
+        vf = ("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,"
+              "eq=brightness=-0.07:contrast=1.1:saturation=1.12,unsharp=5:5:0.7,"
+              "vignette=PI/5,format=yuv420p")
+        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{ini:.2f}", "-t", f"{SEG}", "-i", str(src),
+             "-an", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(seg)])
+        lineas.append(f"file '{seg}'")
+    lista.write_text("\n".join(lineas) + "\n")
+    bg = Path(d) / "fondo.mp4"
+    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
+         "-t", f"{dur:.2f}", "-c", "copy", str(bg)])
+    return bg, [orden[k % len(orden)] for k in range(n)]
+
+
+def render(bg, wav, musica, sub, salida, dur):
+    fa = f"{dur:.2f}"
+    filtro = (
+        f"[2:a]volume=0.5,afade=t=in:d=0.6,afade=t=out:st={dur-1.8:.2f}:d=1.8[mus];"
+        "[1:a]asplit=2[vz][sc];"
+        "[mus][sc]sidechaincompress=threshold=0.05:ratio=3:attack=20:release=400:makeup=1[duck];"
+        "[vz][duck]amix=inputs=2:duration=first:normalize=0,"
+        "loudnorm=I=-14:TP=-1.5:LRA=11[a];"
+        f"[0:v]subtitles={sub}:fontsdir={FUENTES}[v]"
+    )
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(bg), "-i", str(wav),
+         "-stream_loop", "-1", "-i", str(musica), "-filter_complex", filtro,
+         "-map", "[v]", "-map", "[a]", "-t", fa, "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+         "-movflags", "+faststart", str(salida)])
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("texto"); ap.add_argument("salida"); ap.add_argument("--titulo", default="")
+    ap.add_argument("texto"); ap.add_argument("salida")
+    ap.add_argument("--musica", required=True)
+    ap.add_argument("--broll", default=",".join(BROLL_DEF))
+    ap.add_argument("--color", choices=list(COLORES), default="celeste")
+    ap.add_argument("--marca", default="CAMINO AL 1%")
+    ap.add_argument("--semilla", type=int, default=0, help="0 = orden de --broll; otro = mezcla")
     a = ap.parse_args()
-    texto = Path(a.texto).read_text(encoding="utf-8").strip()
+
+    bruto = Path(a.texto).read_text(encoding="utf-8").split()
+    claves = [w.strip("¡¿\"“").startswith("*") for w in bruto]
+    guion = [w.replace("*", "") for w in bruto]
+    texto = " ".join(guion)
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "voz.wav"; sub = Path(d) / "subs.ass"
-        voz(texto, wav)
-        dur = duracion(wav) + 0.6
-        ws = alinear(texto, palabras(wav))
-        ass(ws, a.titulo, dur, sub)
+        voz(texto, wav, d)
+        dur = duracion(wav) + 0.8
+        tiempos = alinear(guion, palabras(wav))
+        ass(guion, claves, tiempos, dur, a.color, a.marca, sub)
+        bg, usados = fondo(a.broll.split(","), dur, d, a.semilla)
         Path(a.salida).parent.mkdir(parents=True, exist_ok=True)
-        render(wav, sub, a.salida, dur)
-        audio = Path(a.salida).with_suffix(".wav")
-        run(["cp", str(wav), str(audio)])
-    print(f"OK {a.salida} ({dur:.1f}s, {len(ws)} palabras)")
+        render(bg, wav, a.musica, sub, a.salida, dur)
+    print(f"OK {a.salida} ({dur:.1f}s, {len(guion)} palabras, tomas: {','.join(usados)})")
 
 
 if __name__ == "__main__":

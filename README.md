@@ -12,10 +12,13 @@ Canal de videos automatizado: idea → guion → voz → video → subtítulos �
 ## Crear un Short
 
 ```bash
-HF_HUB_DISABLE_XET=1 PIPER_BIN=<ruta a piper> WHISPER_PY=<python con faster-whisper> \
+PIPER_BIN=<ruta a piper> WHISPER_PY=<python con faster-whisper> \
   python3 scripts/hacer_short.py guiones/001-disciplina.txt videos/001-disciplina.mp4 \
-  --titulo "OBLÍGATE AUNQUE|NO TENGAS *GANAS*"
+  --musica musica/404.mp3 --color celeste
 ```
 
-Voz: Piper `es_MX-ald-medium` (gratis, sin conexión; descarga el `.onnx` en `scripts/voces/` desde
-huggingface.co/rhasspy/piper-voices). Para usar ElevenLabs hacen falta créditos en la cuenta.
+- En el `.txt`, las palabras entre `*asteriscos*` salen más grandes y en color (`--color celeste|rosa`).
+- B-roll de lujo en `broll/`, con cambio de toma cada 2,6 s. `--semilla N` cambia el orden de las tomas.
+- Voz Piper procesada (más grave, compresión y eco) + música con ducking bajo la voz, a -14 LUFS.
+- Subtítulos palabra por palabra al centro, con los números en cifra y la marca "CAMINO AL 1%" abajo.
+- Para descargar b-roll y música, ver `CREDITOS.md`.
