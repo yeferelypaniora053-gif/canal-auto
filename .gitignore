@@ -1,6 +1,4 @@
-videos/
 audio/
-*.mp4
 *.mp3
 *.wav
 scripts/voces/*.onnx
@@ -9,3 +7,5 @@ musica/*.mp3
 audio/*.mp4
 audio/*.wav
 !audio/voz-yefer/
+broll/
+audio/*.mp4
