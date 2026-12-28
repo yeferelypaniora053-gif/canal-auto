@@ -27,7 +27,7 @@ NUM = {"10": "diez", "3": "tres", "5": "cinco", "1": "uno", "2": "dos", "4": "cu
 
 
 def norm(t):
-    t = unicodedata.normalize("NFD", t.lower())
+    t = unicodedata.normalize("NFD", t.lower().replace("%", " por ciento"))
     t = "".join(c if c.isalnum() else " " for c in t if unicodedata.category(c) != "Mn")
     return [NUM.get(w, w) for w in t.split()]
 

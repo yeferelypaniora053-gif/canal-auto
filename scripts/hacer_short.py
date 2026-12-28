@@ -123,11 +123,19 @@ Style: Marca,Poppins ExtraBold,40,&H30FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     ev = []
+    saltar = set()
     for i, w in enumerate(guion):
+        if i in saltar:
+            continue
         a = tiempos[i][0]
-        fin = tiempos[i + 1][0] if i + 1 < len(guion) else dur
         limpio = w.strip(".,;:¡!¿?\"“”")
         txt = NUMEROS.get(_norm(limpio), limpio).upper()
+        sig = i + 1
+        # "uno por ciento" -> "1%"
+        if (txt.isdigit() and i + 2 < len(guion) and _norm(guion[i + 1]) == "por"
+                and _norm(guion[i + 2]) == "ciento"):
+            txt += "%"; saltar |= {i + 1, i + 2}; sig = i + 3
+        fin = tiempos[sig][0] if sig < len(guion) else dur
         if claves[i]:
             estilo = f"\\pos(540,768)\\fs110\\c{COLORES[color]}"
         else:
@@ -139,28 +147,46 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     Path(ruta).write_text(cab + "\n".join(ev) + "\n", encoding="utf-8")
 
 
+XF = 0.3  # duración del fundido entre tomas
+
+
 def fondo(ids, dur, d, semilla):
-    n = math.ceil(dur / SEG)
+    """Tomas de SEG s con zoom lento, etalonaje oscuro común y fundidos de XF s entre ellas."""
+    n = math.ceil((dur - XF) / (SEG - XF))
     rnd = random.Random(semilla)
     orden = ids[:] if semilla == 0 else rnd.sample(ids, len(ids))
-    lista = Path(d) / "lista.txt"
-    lineas = []
+    frames = int(SEG * 30)
+    segs = []
     for k in range(n):
         cid = orden[k % len(orden)]
         src = BROLL / f"{cid}.mp4"
         largo = duracion(src)
         ini = rnd.uniform(0.5, max(0.5, largo - SEG - 0.5)) if largo > SEG + 1.5 else 0
+        z0, z1 = (1.0, 1.08) if k % 2 == 0 else (1.08, 1.0)  # alterna acercar / alejar
+        zoom = f"{z0}+({z1}-{z0})*on/{frames}"
         seg = Path(d) / f"s{k:03d}.mp4"
         vf = ("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,"
-              "eq=brightness=-0.07:contrast=1.1:saturation=1.12,unsharp=5:5:0.7,"
-              "vignette=PI/5,format=yuv420p")
+              f"zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,"
+              "eq=brightness=-0.07:contrast=1.12:saturation=1.08:gamma=0.95,"
+              "colorbalance=rs=-0.03:bs=0.04:rh=0.04:bh=-0.02,"
+              "unsharp=5:5:0.6,noise=alls=4:allf=t,vignette=PI/5,format=yuv420p")
         run(["ffmpeg", "-y", "-v", "error", "-ss", f"{ini:.2f}", "-t", f"{SEG}", "-i", str(src),
-             "-an", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(seg)])
-        lineas.append(f"file '{seg}'")
-    lista.write_text("\n".join(lineas) + "\n")
+             "-an", "-vf", vf, "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast",
+             "-crf", "17", str(seg)])
+        segs.append(seg)
+    entradas, cadena, prev = [], [], "[0:v]"
+    for k, sgm in enumerate(segs):
+        entradas += ["-i", str(sgm)]
+        if k == 0:
+            continue
+        sal = f"[x{k}]"
+        cadena.append(f"{prev}[{k}:v]xfade=transition=fade:duration={XF}:offset={k * (SEG - XF):.2f}{sal}")
+        prev = sal
     bg = Path(d) / "fondo.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
-         "-t", f"{dur:.2f}", "-c", "copy", str(bg)])
+    filtro = ";".join(cadena) if cadena else "[0:v]null[x0]"
+    salida = prev if cadena else "[x0]"
+    run(["ffmpeg", "-y", "-v", "error", *entradas, "-filter_complex", filtro, "-map", salida,
+         "-t", f"{dur:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(bg)])
     return bg, [orden[k % len(orden)] for k in range(n)]
 
 
