@@ -7,7 +7,7 @@ Genera frase por frase y comprueba cada una con Whisper: si la voz se salta pala
 repite o inventa, la vuelve a generar (hasta --intentos veces) y se queda con la mejor.
 Recorta el silencio de cada frase y las une con pausas de 0,25 s. Los *asteriscos* se ignoran.
 """
-import argparse, difflib, re, unicodedata
+import argparse, difflib, hashlib, re, unicodedata
 from pathlib import Path
 import numpy as np, torch, torchaudio as ta
 from chatterbox.mtl_tts import ChatterboxMultilingualTTS
@@ -53,8 +53,17 @@ def oir(w):
     return " ".join(s.text for s in asr.transcribe(x, language="es")[0])
 
 
+cache = Path(a.salida).with_suffix("").parent / (Path(a.salida).stem + "-frases")
+cache.mkdir(parents=True, exist_ok=True)
 partes, flojas = [], []
 for i, f in enumerate(frases, 1):
+    clave = hashlib.sha1(f"{f}|{a.ref}|{a.expresion}|{a.cfg}".encode()).hexdigest()[:12]
+    guardada = cache / f"{clave}.wav"
+    if guardada.exists():  # frase ya generada y aprobada: se reutiliza
+        w, _ = ta.load(str(guardada))
+        print(f"[{i}/{len(frases)}] guardada  {f}", flush=True)
+        partes += [w, pausa]
+        continue
     mejor, nota = None, -1.0
     for intento in range(1, a.intentos + 1):
         w = recortar(m.generate(f, language_id="es", audio_prompt_path=a.ref,
@@ -68,6 +77,8 @@ for i, f in enumerate(frases, 1):
             break
     if nota < a.minimo:
         flojas.append(f"{i}: {f} ({nota:.0%})")
+    else:
+        ta.save(str(guardada), mejor, m.sr)
     partes += [mejor, pausa]
 ta.save(a.salida, torch.cat(partes, dim=1), m.sr)
 print("OK", a.salida)
