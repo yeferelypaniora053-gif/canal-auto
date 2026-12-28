@@ -22,3 +22,9 @@ PIPER_BIN=<ruta a piper> WHISPER_PY=<python con faster-whisper> \
 - Voz Piper procesada (más grave, compresión y eco) + música con ducking bajo la voz, a -14 LUFS.
 - Subtítulos palabra por palabra al centro, con los números en cifra y la marca "CAMINO AL 1%" abajo.
 - Para descargar b-roll y música, ver `CREDITOS.md`.
+
+## Voz clonada
+
+Las grabaciones de voz de referencia (`audio/voz-referencia.wav`, `audio/voz-yefer/`) **no se suben** a este
+repositorio público, para que nadie pueda clonar la voz. Guárdalas aparte (copia de seguridad) y colócalas en
+`audio/` antes de usar `scripts/narrar_y_montar.sh`.

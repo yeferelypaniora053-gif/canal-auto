@@ -6,7 +6,7 @@ broll/
 musica/*.mp3
 audio/*.mp4
 audio/*.wav
-!audio/voz-yefer/
+audio/voz-yefer/
 broll/
 audio/*.mp4
 canal-auto.zip
