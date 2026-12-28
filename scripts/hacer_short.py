@@ -196,7 +196,7 @@ def render(bg, wav, musica, sub, salida, dur):
         filtro = (f"[1:a]afade=t=out:st={dur-1.5:.2f}:d=1.5,loudnorm=I=-14:TP=-1.5:LRA=11[a];"
                   f"[0:v]subtitles={sub}:fontsdir={FUENTES}[v]")
         run(["ffmpeg", "-y", "-v", "error", "-i", str(bg), "-i", str(wav), "-filter_complex", filtro,
-             "-map", "[v]", "-map", "[a]", "-t", fa, "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+             "-map", "[v]", "-map", "[a]", "-t", fa, "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-maxrate", "7M", "-bufsize", "14M",
              "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
              "-movflags", "+faststart", str(salida)])
         return
@@ -210,7 +210,7 @@ def render(bg, wav, musica, sub, salida, dur):
     )
     run(["ffmpeg", "-y", "-v", "error", "-i", str(bg), "-i", str(wav),
          "-stream_loop", "-1", "-i", str(musica), "-filter_complex", filtro,
-         "-map", "[v]", "-map", "[a]", "-t", fa, "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+         "-map", "[v]", "-map", "[a]", "-t", fa, "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-maxrate", "7M", "-bufsize", "14M",
          "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
          "-movflags", "+faststart", str(salida)])
 
