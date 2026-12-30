@@ -10,4 +10,4 @@ HF_HUB_DISABLE_XET=1 "${CHATTERBOX_PY:-python3}" scripts/voz_clonada.py "$G" "$V
 # acorta las pausas largas a 0,3 s
 ffmpeg -v error -y -i "$VOZ" -af "silenceremove=start_periods=1:start_threshold=-40dB:stop_periods=-1:stop_duration=0.3:stop_threshold=-40dB" "$VOZ.tmp.wav" && mv "$VOZ.tmp.wav" "$VOZ"
 MUSARG=(); [ "$MUS" != "-" ] && MUSARG=(--musica "$MUS")
-python3 scripts/hacer_short.py "$G" "$OUT" --audio "$VOZ" --pulir --tono "${TONO:-0.9}" --ritmo "${RITMO:-0.94}" "${MUSARG[@]}" "$@"
+python3 scripts/hacer_short.py "$G" "$OUT" --audio "$VOZ" --pulir --tono "${TONO:-0.86}" --ritmo "${RITMO:-0.94}" "${MUSARG[@]}" "$@"
