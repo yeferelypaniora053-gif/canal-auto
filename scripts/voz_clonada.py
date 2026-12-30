@@ -23,7 +23,7 @@ ap.add_argument("--intentos", type=int, default=3)
 ap.add_argument("--minimo", type=float, default=0.9, help="coincidencia mínima con el guion (0-1)")
 a = ap.parse_args()
 
-NUM = {"10": "diez", "3": "tres", "5": "cinco", "1": "uno", "2": "dos", "4": "cuatro"}
+NUM = {"goliath": "goliat", "10": "diez", "3": "tres", "5": "cinco", "1": "uno", "2": "dos", "4": "cuatro"}
 
 
 def norm(t):
